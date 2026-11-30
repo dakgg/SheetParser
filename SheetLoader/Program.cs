@@ -23,7 +23,11 @@ namespace SheetLoader
         {
             // Shared config (sheet.json, credentials.json, token.json/) lives in a parent directory
             var configDir = FindConfigDir();
-            var spreadsheetIds = LoadSpreadsheetIds(Path.Combine(configDir, "sheet.json"));
+            var configPath = Path.Combine(configDir, "sheet.json");
+            var spreadsheetIds = LoadSpreadsheetIds(configPath);
+            var localizationIds = LoadSpreadsheetIds(configPath, true);
+            if (spreadsheetIds.Intersect(localizationIds).Any())
+                throw new InvalidDataException("A spreadsheet cannot be both data and localization");
 
             UserCredential credential;
             using (var stream = new FileStream(Path.Combine(configDir, "credentials.json"), FileMode.Open, FileAccess.Read))
@@ -44,34 +48,40 @@ namespace SheetLoader
                 ApplicationName = ApplicationName,
             });
 
-            var tables = new Dictionary<string, List<List<string>>>();
+            var tables = new Dictionary<string, IList<IList<object>>>();
+            var languages = new Dictionary<string, IList<IList<object>>>();
             foreach (var spreadsheetId in spreadsheetIds)
             {
-                var spreadsheet = service.Spreadsheets.Get(spreadsheetId).Execute();
-                foreach (var sheet in spreadsheet.Sheets)
-                {
-                    var title = sheet.Properties.Title;
-                    if (tables.ContainsKey(title))
-                        throw new InvalidOperationException($"Duplicate tab name '{title}' (spreadsheet {spreadsheetId})");
-                    var values = service.Spreadsheets.Values.Get(spreadsheetId, title).Execute().Values;
-                    tables.Add(title, ToTable(values));
-                }
+                LoadTabs(service, spreadsheetId, tables);
+            }
+            foreach (var spreadsheetId in localizationIds)
+            {
+                LoadTabs(service, spreadsheetId, languages);
             }
 
-            // One CSV file per tab: <outputDir>/<tab>.csv
+            // Validate and build everything before writing any output.
+            var files = TableExporter.Build(tables, languages);
             var outputDir = Path.GetFullPath(ResolveOutputDir(args, configDir));
-            Directory.CreateDirectory(outputDir);
-            foreach (var kv in tables)
+            foreach (var file in files)
             {
-                if (kv.Value == null)
-                {
-                    Console.WriteLine($"Skipped '{kv.Key}' (no data rows)");
-                    continue;
-                }
-                var fileName = string.Concat(kv.Key.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)) + ".csv";
-                var path = Path.Combine(outputDir, fileName);
-                File.WriteAllText(path, ToCsv(kv.Value), new UTF8Encoding(false));
+                var path = Path.Combine(outputDir, file.Key);
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                File.WriteAllText(path, file.Value, new UTF8Encoding(false));
                 Console.WriteLine($"Wrote {path}");
+            }
+        }
+
+        static void LoadTabs(SheetsService service, string spreadsheetId, Dictionary<string, IList<IList<object>>> tabs)
+        {
+            var spreadsheet = service.Spreadsheets.Get(spreadsheetId).Execute();
+            foreach (var sheet in spreadsheet.Sheets)
+            {
+                var title = sheet.Properties.Title;
+                if (title.StartsWith("#")) continue;
+                if (tabs.ContainsKey(title))
+                    throw new InvalidOperationException($"Duplicate tab name '{title}' (spreadsheet {spreadsheetId})");
+                var range = "'" + title.Replace("'", "''") + "'";
+                tabs.Add(title, service.Spreadsheets.Values.Get(spreadsheetId, range).Execute().Values);
             }
         }
 
@@ -93,14 +103,15 @@ namespace SheetLoader
         }
 
         // sheet.json: { "spreadsheetIds": ["id1", "id2"] } (a single "spreadsheetId" string is also accepted)
-        static List<string> LoadSpreadsheetIds(string path)
+        static List<string> LoadSpreadsheetIds(string path, bool localization = false)
         {
             var json = JObject.Parse(File.ReadAllText(path));
             var ids = new List<string>();
-            if (json["spreadsheetIds"] is JArray arr) ids.AddRange(arr.Select(t => (string)t));
-            if (json["spreadsheetId"] != null) ids.Add((string)json["spreadsheetId"]);
+            var key = localization ? "localizationSpreadsheetIds" : "spreadsheetIds";
+            if (json[key] is JArray arr) ids.AddRange(arr.Select(t => (string)t));
+            if (!localization && json["spreadsheetId"] != null) ids.Add((string)json["spreadsheetId"]);
             ids = ids.Where(i => !string.IsNullOrWhiteSpace(i)).Distinct().ToList();
-            if (ids.Count == 0) throw new InvalidDataException("sheet.json has no spreadsheetIds");
+            if (!localization && ids.Count == 0) throw new InvalidDataException("sheet.json has no spreadsheetIds");
             return ids;
         }
 
@@ -118,58 +129,5 @@ namespace SheetLoader
             throw new FileNotFoundException("env/sheet.json not found in any parent directory (or set SHEET_CONFIG_DIR)");
         }
 
-        // First row = header (empty / '#' columns dropped); returns header + data rows, or null if no data rows.
-        // Empty cells become empty strings so every row has the same columns.
-        public static List<List<string>> ToTable(IList<IList<object>> data)
-        {
-            if (data == null || data.Count == 0) return null;
-
-            var columns = new List<int>();
-            var table = new List<List<string>> { new List<string>() };
-            var rowIndex = 0;
-
-            for (int i = 0; i < data[rowIndex].Count; i++)
-            {
-                var str = data[rowIndex][i]?.ToString();
-                if (string.IsNullOrWhiteSpace(str) || str.StartsWith("#")) continue;
-                columns.Add(i);
-                table[0].Add(str);
-            }
-
-            rowIndex++;
-
-            while (TrySkipRow(data, ref rowIndex))
-            {
-                var row = data[rowIndex];
-                table.Add(columns.Select(c => c < row.Count ? row[c]?.ToString() ?? "" : "").ToList());
-                rowIndex++;
-            }
-
-            return table.Count > 1 ? table : null;
-        }
-
-        public static string ToCsv(List<List<string>> table)
-        {
-            var sb = new StringBuilder();
-            foreach (var row in table)
-                sb.Append(string.Join(",", row.Select(Escape))).Append("\n");
-            return sb.ToString();
-        }
-
-        static string Escape(string v) =>
-            v.IndexOfAny(new[] { ',', '"', '\n', '\r' }) >= 0 ? "\"" + v.Replace("\"", "\"\"") + "\"" : v;
-
-        public static bool TrySkipRow(IList<IList<object>> data, ref int index)
-        {
-            for (int i = index; i < data.Count; i++)
-            {
-                var row = data[i];
-                var str = row.Count > 0 ? row[0]?.ToString() : null;
-                if (string.IsNullOrWhiteSpace(str) || str.StartsWith("#")) continue;
-                index = i;
-                return true;
-            }
-            return false;
-        }
     }
 }

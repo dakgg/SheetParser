@@ -1,6 +1,6 @@
 # SheetLoader
 
-Google 스프레드시트의 모든 탭을 읽어 탭마다 CSV 파일 하나로 저장하는 .NET 콘솔 도구입니다.
+Google 스프레드시트를 읽어 공통 데이터와 언어별 번역 CSV를 생성하는 .NET 콘솔 도구입니다. ProjectH TBL의 `LocalizeString` 및 언어별 키 사전 방식을 사용합니다.
 
 ## 준비
 
@@ -24,8 +24,10 @@ word/
 ```json
 {
   "spreadsheetIds": [
-    "스프레드시트ID_1",
-    "스프레드시트ID_2"
+    "데이터_스프레드시트ID"
+  ],
+  "localizationSpreadsheetIds": [
+    "번역_스프레드시트ID"
   ],
   "output": "../Output"
 }
@@ -34,6 +36,7 @@ word/
 | 키 | 설명 |
 |----|------|
 | `spreadsheetIds` | 읽을 스프레드시트 ID 배열 (필수). 예전 형식의 `"spreadsheetId": "..."` 문자열 하나도 인식합니다. |
+| `localizationSpreadsheetIds` | 언어별 키 사전이 있는 스프레드시트 ID 배열 (선택). 각 탭 이름이 언어 코드(`ko`, `en`, `jp` 등)가 됩니다. |
 | `output` | 출력 폴더 (선택). `env/` 폴더 기준 상대 경로입니다. |
 
 스프레드시트 ID는 URL의 `/d/` 뒤 값입니다. `https://docs.google.com/spreadsheets/d/<ID>/edit`
@@ -66,20 +69,63 @@ Google Cloud Console에서 Sheets API를 켜고 OAuth 클라이언트(데스크�
 ## 시트 작성 규칙
 
 - **첫 행은 헤더**입니다. 비어 있거나 `#`으로 시작하는 헤더의 열은 제외됩니다.
+- **둘째 행은 타입**입니다. `int`, `long`, `float`, `double`, `bool`, `string`, `LocalizeString` 및 `array<타입>`을 인식하며 CSV에는 출력하지 않습니다. 타입 행이 없는 기존 시트도 읽습니다. 타입명은 대소문자를 구분하지 않습니다.
+- `LocalizeString` 열의 값은 번역 키입니다. `array<LocalizeString>`은 셀 안의 쉼표로 구분된 키 목록을 각각 번역합니다. 배열을 여러 열에 나눠 작성한 경우에도 각 열의 타입을 지정합니다.
+- **셋째 행은 선택적인 설명 행**입니다. 설명은 A열을 `#`으로 시작해 주석 처리합니다.
 - **A열이 비었거나 `#`으로 시작하는 행은 건너뜁니다.** `#`을 A열에 써서 행을 주석 처리할 수 있습니다. A열만 검사하므로, A열이 비면 다른 열에 값이 있어도 그 행은 빠집니다.
+- 탭 이름이 `#`으로 시작하면 전체 탭을 건너뜁니다.
 - 빈 셀은 빈 값으로 저장되고, 모든 값은 문자열 그대로(형 변환 없음) 저장됩니다.
 - 데이터 행이 없는 탭은 파일을 만들지 않습니다.
 
+### 번역 시트
+
+`localizationSpreadsheetIds`에 지정한 스프레드시트의 각 언어 탭은 다음처럼 작성합니다. ProjectH의 `LocalizeKey`, `LocalizeValue` 헤더도 지원합니다.
+
+| key | value |
+|-----|-------|
+| string | string |
+| # | 설명 |
+| question1 | 문제 내용 |
+| answer1-1 | 정답 |
+| hint1 | 힌트 |
+
+번역 키가 없거나 번역 값이 비어 있으면 ProjectH처럼 원래 키를 유지합니다. 다른 언어의 번역을 대신 사용하지 않습니다. 데이터가 없는 언어 탭도 헤더가 있으면 지원 언어로 포함됩니다.
+
 ## 출력
 
-- 탭마다 `<출력폴더>/<탭이름>.csv` 파일이 생깁니다. 파일명에 쓸 수 없는 문자는 `_`로 바뀝니다.
-- UTF-8(BOM 없음), 줄바꿈은 `\n`이고, 쉼표·따옴표·줄바꿈이 있는 값은 따옴표로 감쌉니다.
-- 여러 스프레드시트의 탭은 같은 폴더에 저장되므로 **탭 이름이 겹치면 오류**가 납니다.
+`base` 탭의 `id,group,question,answer,hint` 중 뒤 세 열이 번역 타입이면:
 
-예시 (`character` 탭):
+```text
+<출력폴더>/
+├── base.csv          # id,group
+├── ko/base.csv       # id,question,answer,hint (한국어)
+├── en/base.csv       # id,question,answer,hint (영어)
+├── jp/base.csv       # id,question,answer,hint (일본어)
+└── _support_.txt     # ["ko","en","jp"]
+```
+
+- 공통 CSV는 번역 열을 제외하고, 언어별 CSV는 첫 유효 열(행 키)과 번역 열만 포함합니다. 행 키는 번역 타입을 사용할 수 없고, 번역 테이블 내에서 비어 있거나 중복되면 오류가 납니다.
+- 번역 열이 없는 탭은 기존처럼 공통 CSV 하나만 생성합니다.
+- 번역 사전 탭 자체는 CSV로 내보내지 않습니다.
+- UTF-8(BOM 없음), 줄바꿈은 `\n`이고, 쉼표·따옴표·줄바꿈이 있는 값은 따옴표로 감쌉니다.
+- 데이터 탭 이름, 언어 탭 이름, 언어별 번역 키, 실제 출력 경로가 겹치면 오류가 납니다. 데이터와 번역 스프레드시트에 같은 ID를 지정할 수 없습니다.
+- 번역 열은 있지만 번역 스프레드시트/언어 탭이 없으면 오류가 납니다.
+- 기존 출력 파일을 자동 삭제하지 않습니다. 예전 형식에서 전환할 때 남아 있는 최상위 `ko.csv`, `en.csv`, `jp.csv`는 제거합니다.
+
+예시 (`ko/base.csv`, 답변 목록은 CSV 한 필드):
 
 ```csv
-id,value
-1,a
-2,b
+id,question,answer,hint
+1,문제 내용,"정답,오답1,오답2",힌트
+```
+
+FlatBuffers/C# 코드 생성, 암호화, 버전 배포는 포함하지 않으며 CSV 출력 형식을 유지합니다.
+
+## 검증
+
+외부 테스트 패키지 없이 파서와 다국어 출력을 검증합니다.
+
+```bash
+dotnet build SheetLoader/SheetLoader.csproj
+dotnet run --project SheetLoader.Tests/SheetLoader.Tests.csproj
 ```

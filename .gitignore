@@ -2,3 +2,5 @@
 /SheetLoader/obj/
 /.vscode/
 /SheetLoader/.vscode/
+/SheetLoader.Tests/bin/
+/SheetLoader.Tests/obj/
