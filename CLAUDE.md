@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-A .NET console tool (target `net9.0`) that reads configured Google Spreadsheets via the Sheets API (read-only scope). `Program.cs` handles configuration/authentication/downloads; `TableExporter.cs` parses and splits common/localized CSVs using ProjectH's `LocalizeString` convention. `SheetLoader.Tests` is a dependency-free console regression suite. No lint config.
+A .NET console tool (target `net9.0`) that reads configured Google Spreadsheets via the Sheets API (read-only scope). `Program.cs` handles configuration/authentication/downloads; `TableExporter.cs` parses and splits common/localized CSVs using ProjectH's `LocalizeString` convention. `SheetLoader.Tests` is a dependency-free console regression suite. C# style is defined in `CODING_CONVENTIONS.md` and enforced by `.editorconfig`.
 
 ## Commands
 
@@ -40,3 +40,7 @@ Run `./run.sh [-o <dir>]` from the repo root. It `cd`s into `SheetLoader/` (the 
 
 - Older commits of this repo still contain `credentials.json` and the cached OAuth token; consider rotating them.
 - This is the same sheet → data idea as `project/sync` in the parent personal workspace, but a standalone repo with its own git history.
+
+## Coding conventions
+
+Follow [CODING_CONVENTIONS.md](CODING_CONVENTIONS.md) for all C# source and tests. Imported code uses the same convention. Run `dotnet format whitespace SheetLoader/SheetLoader.csproj --no-restore --verify-no-changes` and `dotnet format whitespace SheetLoader.Tests/SheetLoader.Tests.csproj --no-restore --verify-no-changes` from this repository root before validation.

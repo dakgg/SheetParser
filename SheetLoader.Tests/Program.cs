@@ -3,30 +3,39 @@ using System.Collections.Generic;
 using System.IO;
 using SheetLoader;
 
-class Program
+internal class Program
 {
-    static int checks;
+    private static int s_checks;
 
-    static IList<IList<object>> Rows(params object[][] rows) => new List<IList<object>>(rows);
+    private static IList<IList<object>> Rows(params object[][] rows) => new List<IList<object>>(rows);
 
-    static Dictionary<string, IList<IList<object>>> Sheets(string name, IList<IList<object>> rows) =>
+    private static Dictionary<string, IList<IList<object>>> Sheets(string name, IList<IList<object>> rows) =>
         new Dictionary<string, IList<IList<object>>> { [name] = rows };
 
-    static void Equal(string expected, string actual)
+    private static void Equal(string expected, string actual)
     {
-        checks++;
-        if (expected != actual) throw new Exception($"Expected:\n{expected}\nActual:\n{actual}");
+        s_checks++;
+        if (expected != actual)
+        {
+            throw new Exception($"Expected:\n{expected}\nActual:\n{actual}");
+        }
     }
 
-    static void Reject(Action action)
+    private static void Reject(Action action)
     {
-        checks++;
-        try { action(); }
-        catch (InvalidDataException) { return; }
+        s_checks++;
+        try
+        {
+            action();
+        }
+        catch (InvalidDataException)
+        {
+            return;
+        }
         throw new Exception("Expected InvalidDataException");
     }
 
-    static void Main()
+    private static void Main()
     {
         var data = Sheets("base", Rows(
             new object[] { "id", "group", "question", "answer", "hint", "#ignored", "" },
@@ -79,6 +88,6 @@ class Program
             new object[] { "int", "LocalizeString" }, new object[] { 1, "q1" }, new object[] { 1, "q1" })), languages));
         var collision = new Dictionary<string, IList<IList<object>>>(legacy) { ["PLAIN"] = legacy["plain"] };
         Reject(() => TableExporter.Build(collision, empty));
-        Console.WriteLine($"Passed {checks} checks.");
+        Console.WriteLine($"Passed {s_checks} checks.");
     }
 }

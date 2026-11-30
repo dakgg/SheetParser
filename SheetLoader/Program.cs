@@ -1,25 +1,25 @@
-﻿using System;
-using Google.Apis.Auth.OAuth2;
-using Google.Apis.Sheets.v4;
-using Google.Apis.Sheets.v4.Data;
-using Google.Apis.Services;
-using Google.Apis.Util.Store;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
+using Google.Apis.Auth.OAuth2;
+
+using Google.Apis.Services;
+using Google.Apis.Sheets.v4;
+using Google.Apis.Util.Store;
+
 using Newtonsoft.Json.Linq;
 
 namespace SheetLoader
 {
-    class Program
+    internal class Program
     {
-        static string[] Scopes = { SheetsService.Scope.SpreadsheetsReadonly };
-        static string ApplicationName = "Google Sheets API .NET Quickstart";
+        private static string[] s_scopes = { SheetsService.Scope.SpreadsheetsReadonly };
+        private static string s_applicationName = "Google Sheets API .NET Quickstart";
 
-        static void Main(string[] args)
+        private static void Main(string[] args)
         {
             // Shared config (sheet.json, credentials.json, token.json/) lives in a parent directory
             var configDir = FindConfigDir();
@@ -27,7 +27,9 @@ namespace SheetLoader
             var spreadsheetIds = LoadSpreadsheetIds(configPath);
             var localizationIds = LoadSpreadsheetIds(configPath, true);
             if (spreadsheetIds.Intersect(localizationIds).Any())
+            {
                 throw new InvalidDataException("A spreadsheet cannot be both data and localization");
+            }
 
             UserCredential credential;
             using (var stream = new FileStream(Path.Combine(configDir, "credentials.json"), FileMode.Open, FileAccess.Read))
@@ -35,7 +37,7 @@ namespace SheetLoader
                 string credPath = Path.Combine(configDir, "token.json");
                 credential = GoogleWebAuthorizationBroker.AuthorizeAsync(
                     GoogleClientSecrets.FromStream(stream).Secrets,
-                    Scopes,
+                    s_scopes,
                     "user",
                     CancellationToken.None,
                     new FileDataStore(credPath, true)).Result;
@@ -45,7 +47,7 @@ namespace SheetLoader
             var service = new SheetsService(new BaseClientService.Initializer()
             {
                 HttpClientInitializer = credential,
-                ApplicationName = ApplicationName,
+                ApplicationName = s_applicationName,
             });
 
             var tables = new Dictionary<string, IList<IList<object>>>();
@@ -71,15 +73,22 @@ namespace SheetLoader
             }
         }
 
-        static void LoadTabs(SheetsService service, string spreadsheetId, Dictionary<string, IList<IList<object>>> tabs)
+        private static void LoadTabs(SheetsService service, string spreadsheetId, Dictionary<string, IList<IList<object>>> tabs)
         {
             var spreadsheet = service.Spreadsheets.Get(spreadsheetId).Execute();
             foreach (var sheet in spreadsheet.Sheets)
             {
                 var title = sheet.Properties.Title;
-                if (title.StartsWith("#")) continue;
+                if (title.StartsWith("#"))
+                {
+                    continue;
+                }
+
                 if (tabs.ContainsKey(title))
+                {
                     throw new InvalidOperationException($"Duplicate tab name '{title}' (spreadsheet {spreadsheetId})");
+                }
+
                 var range = "'" + title.Replace("'", "''") + "'";
                 tabs.Add(title, service.Spreadsheets.Values.Get(spreadsheetId, range).Execute().Values);
             }
@@ -87,44 +96,73 @@ namespace SheetLoader
 
         // Output dir priority: --output/-o <dir> (relative to cwd) > "output" in sheet.json (relative to the
         // config dir) > ../Output (relative to cwd)
-        static string ResolveOutputDir(string[] args, string configDir)
+        private static string ResolveOutputDir(string[] args, string configDir)
         {
             for (int i = 0; i < args.Length; i++)
             {
-                if (args[i] != "--output" && args[i] != "-o") continue;
-                if (i + 1 >= args.Length) throw new ArgumentException($"{args[i]} requires a path");
+                if (args[i] != "--output" && args[i] != "-o")
+                {
+                    continue;
+                }
+
+                if (i + 1 >= args.Length)
+                {
+                    throw new ArgumentException($"{args[i]} requires a path");
+                }
+
                 return args[i + 1];
             }
 
             var configured = (string)JObject.Parse(File.ReadAllText(Path.Combine(configDir, "sheet.json")))["output"];
-            if (!string.IsNullOrWhiteSpace(configured)) return Path.GetFullPath(configured, configDir);
+            if (!string.IsNullOrWhiteSpace(configured))
+            {
+                return Path.GetFullPath(configured, configDir);
+            }
 
             return "../Output";
         }
 
         // sheet.json: { "spreadsheetIds": ["id1", "id2"] } (a single "spreadsheetId" string is also accepted)
-        static List<string> LoadSpreadsheetIds(string path, bool localization = false)
+        private static List<string> LoadSpreadsheetIds(string path, bool localization = false)
         {
             var json = JObject.Parse(File.ReadAllText(path));
             var ids = new List<string>();
             var key = localization ? "localizationSpreadsheetIds" : "spreadsheetIds";
-            if (json[key] is JArray arr) ids.AddRange(arr.Select(t => (string)t));
-            if (!localization && json["spreadsheetId"] != null) ids.Add((string)json["spreadsheetId"]);
+            if (json[key] is JArray arr)
+            {
+                ids.AddRange(arr.Select(t => (string)t));
+            }
+
+            if (!localization && json["spreadsheetId"] != null)
+            {
+                ids.Add((string)json["spreadsheetId"]);
+            }
+
             ids = ids.Where(i => !string.IsNullOrWhiteSpace(i)).Distinct().ToList();
-            if (!localization && ids.Count == 0) throw new InvalidDataException("sheet.json has no spreadsheetIds");
+            if (!localization && ids.Count == 0)
+            {
+                throw new InvalidDataException("sheet.json has no spreadsheetIds");
+            }
+
             return ids;
         }
 
         // Config dir: $SHEET_CONFIG_DIR if set, otherwise the nearest "env" folder (cwd upward) containing sheet.json
-        static string FindConfigDir()
+        private static string FindConfigDir()
         {
             var env = Environment.GetEnvironmentVariable("SHEET_CONFIG_DIR");
-            if (!string.IsNullOrEmpty(env)) return Path.GetFullPath(env);
+            if (!string.IsNullOrEmpty(env))
+            {
+                return Path.GetFullPath(env);
+            }
 
             for (var dir = new DirectoryInfo(Directory.GetCurrentDirectory()); dir != null; dir = dir.Parent)
             {
                 var candidate = Path.Combine(dir.FullName, "env");
-                if (File.Exists(Path.Combine(candidate, "sheet.json"))) return candidate;
+                if (File.Exists(Path.Combine(candidate, "sheet.json")))
+                {
+                    return candidate;
+                }
             }
             throw new FileNotFoundException("env/sheet.json not found in any parent directory (or set SHEET_CONFIG_DIR)");
         }
