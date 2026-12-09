@@ -4,6 +4,9 @@
 /SheetLoader/.vscode/
 /SheetLoader.Tests/bin/
 /SheetLoader.Tests/obj/
+/SheetEncryptor/bin/
+/SheetEncryptor/obj/
 /SheetUploader/bin/
 /SheetUploader/obj/
+/.sheet-encryptor-output/
 /.sheet-uploader-output/

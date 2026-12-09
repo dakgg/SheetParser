@@ -5,7 +5,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace SheetUploader
+namespace SheetEncryptor
 {
     internal sealed class CsvEncryption
     {

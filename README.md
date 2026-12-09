@@ -121,19 +121,19 @@ id,question,answer,hint
 
 이 출력은 평문 CSV이므로 Git에서 줄 단위로 변경 사항을 확인할 수 있습니다. 예를 들어 저장소 루트에서 `./run.sh --output ../Output`으로 생성하고 `Output/`에 있는 CSV를 추적할 수 있습니다.
 
-## SheetUploader
+## SheetEncryptor
 
-`SheetUploader`는 로컬 CSV로 업로드용 파일을 준비하는 별도 .NET 콘솔입니다. 첫 번째 인자는 CSV 출력 폴더이고, 두 번째 인자는 생성할 패키지 폴더입니다. 패키지 경로는 입력 폴더 밖의 새 디렉터리여야 합니다.
+`SheetEncryptor`는 로컬 CSV를 암호화해 배포용 패키지를 만드는 별도 .NET 콘솔입니다. 첫 번째 인자는 CSV 출력 폴더이고, 두 번째 인자는 생성할 패키지 폴더입니다. 패키지 경로는 입력 폴더 밖의 새 디렉터리여야 합니다.
 
 ```bash
 SHEET_CSV_AES_KEY="$table_key" SHEET_CSV_AES_IV="$table_iv" \
-  dotnet run --project SheetUploader/SheetUploader.csproj -- ./Output ./.sheet-uploader-output/release
+  dotnet run --project SheetEncryptor/SheetEncryptor.csproj -- ./Output ./.sheet-encryptor-output/release
 ```
 
 키와 IV에는 각각 16바이트를 나타내는 32자리 16진수 문자열을 지정합니다. 원본 CSV의 바이트를 ProjectH와 같은 순서인 `Base64 → gzip → Base64 → AES-128-CBC(PKCS#7) → Base64`로 변환합니다. 루트와 언어별 하위 폴더 구조가 유지됩니다.
 
 ```text
-.sheet-uploader-output/release/
+.sheet-encryptor-output/release/
 ├── base.dat
 ├── ko/base.dat
 ├── en/base.dat
@@ -146,7 +146,32 @@ SHEET_CSV_AES_KEY="$table_key" SHEET_CSV_AES_IV="$table_iv" \
 
 `version.txt`는 평문 JSON입니다. `sheets`는 공통 테이블별 파일 정보, `langs`는 언어별 테이블별 파일 정보, `support`는 복사한 언어 목록 파일 정보입니다. 각 항목에는 패키지 기준 상대 경로, 바이트 크기, SHA-256이 들어갑니다. 최상위 `hash`는 생성 시각을 제외한 파일 목록의 SHA-256이고 `date`는 UTC 생성 시각입니다.
 
-패키지는 로컬에 생성됩니다. 예제의 `.sheet-uploader-output/`은 Git 추적에서 제외됩니다.
+패키지는 로컬에 생성됩니다. 예제의 `.sheet-encryptor-output/`은 Git 추적에서 제외됩니다.
+
+## SheetUploader
+
+`SheetUploader`는 `SheetEncryptor`가 생성한 패키지를 기존 버킷 또는 컨테이너에 올립니다. `version.txt`와 각 파일의 크기 및 SHA-256을 먼저 검증하고, `.dat` 파일과 `support.txt`를 업로드한 뒤 마지막에 `version.txt`를 올립니다. 기본 저장 경로는 `tables/<패키지 hash>/`이며, 마지막 인자로 `tables` 대신 사용할 접두 경로를 지정할 수 있습니다.
+
+| 대상 | 필요한 CLI와 인증 |
+|---|---|
+| AWS S3 (`s3`) | AWS CLI v2와 AWS 자격 증명. 예제의 `AWS_PROFILE`은 선택 사항입니다. [AWS CLI 문서](https://docs.aws.amazon.com/cli/latest/reference/s3/cp.html) |
+| Azure Blob Storage (`azure`) | Azure CLI와 `az login`으로 인증한 Blob 쓰기 권한. `AZURE_STORAGE_ACCOUNT`에 스토리지 계정 이름을 지정합니다. [Azure 인증 문서](https://learn.microsoft.com/en-us/azure/storage/blobs/authorize-data-operations-cli) |
+| Cloudflare R2 (`r2`) | AWS CLI v2와 R2 액세스 키가 설정된 AWS 프로필 또는 환경 변수. `CLOUDFLARE_ACCOUNT_ID`에 R2 계정 ID를 지정합니다. [Cloudflare R2 CLI 문서](https://developers.cloudflare.com/r2/get-started/cli/) |
+
+```bash
+package=./.sheet-encryptor-output/release
+
+AWS_PROFILE=production dotnet run --project SheetUploader/SheetUploader.csproj -- \
+  s3 "$package" my-s3-bucket
+
+AZURE_STORAGE_ACCOUNT=myaccount dotnet run --project SheetUploader/SheetUploader.csproj -- \
+  azure "$package" my-container game/tables
+
+AWS_PROFILE=r2 CLOUDFLARE_ACCOUNT_ID="$r2_account_id" \
+  dotnet run --project SheetUploader/SheetUploader.csproj -- r2 "$package" my-r2-bucket
+```
+
+같은 패키지를 다시 실행하면 같은 경로로 업로드합니다. 업로드 중 파일 전송에 실패하면 즉시 중단하고 오류 코드를 반환합니다.
 
 ## 검증
 
@@ -155,5 +180,6 @@ SHEET_CSV_AES_KEY="$table_key" SHEET_CSV_AES_IV="$table_iv" \
 ```bash
 dotnet build SheetLoader/SheetLoader.csproj
 dotnet run --project SheetLoader.Tests/SheetLoader.Tests.csproj
+dotnet build SheetEncryptor/SheetEncryptor.csproj
 dotnet build SheetUploader/SheetUploader.csproj
 ```
