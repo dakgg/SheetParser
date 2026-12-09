@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -9,6 +10,16 @@ namespace SheetLoader
 {
     public static class TableExporter
     {
+        private static readonly JsonSerializerOptions s_versionJson = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            WriteIndented = true,
+        };
+
+        private sealed record ColumnInfo(string Name, string Type);
+        private sealed record CsvInfo(string Path, int Size, string Hash);
+        private sealed record SheetInfo(ColumnInfo[] Columns, int RowCount, CsvInfo File);
+
         private sealed class Table
         {
             public List<string> Headers = new List<string>();
@@ -21,6 +32,7 @@ namespace SheetLoader
             IDictionary<string, IList<IList<object>>> localizationSheets)
         {
             var languages = new Dictionary<string, Dictionary<string, string>>();
+            var langs = new SortedDictionary<string, SortedDictionary<string, CsvInfo>>(StringComparer.Ordinal);
             foreach (var sheet in localizationSheets)
             {
                 if (sheet.Key.StartsWith("#"))
@@ -45,9 +57,11 @@ namespace SheetLoader
                     }
                 }
                 languages.Add(sheet.Key, translations);
+                langs.Add(sheet.Key, new SortedDictionary<string, CsvInfo>(StringComparer.Ordinal));
             }
 
             var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var sheetInfo = new SortedDictionary<string, SheetInfo>(StringComparer.Ordinal);
             foreach (var sheet in sheets)
             {
                 if (sheet.Key.StartsWith("#"))
@@ -75,7 +89,9 @@ namespace SheetLoader
 
                 var fileName = FileName(sheet.Key) + ".csv";
                 var common = Enumerable.Range(0, table.Headers.Count).Except(localized).ToList();
-                AddFile(files, fileName, ToCsv(Project(table, common)));
+                var commonFile = AddCsv(files, fileName, Project(table, common));
+                var schema = table.Headers.Select((header, index) => new ColumnInfo(header, table.Types[index])).ToArray();
+                sheetInfo.Add(sheet.Key, new SheetInfo(schema, table.Rows.Count, commonFile));
                 if (localized.Count == 0)
                 {
                     continue;
@@ -103,7 +119,8 @@ namespace SheetLoader
                                 : Translate(value, language.Value);
                         }
                     }
-                    AddFile(files, Path.Combine(language.Key, fileName), ToCsv(translated));
+                    var path = $"{language.Key}/{fileName}";
+                    langs[language.Key].Add(sheet.Key, AddCsv(files, path, translated));
                 }
             }
             if (languages.Count > 0)
@@ -111,6 +128,18 @@ namespace SheetLoader
                 AddFile(files, "_support_.txt", JsonSerializer.Serialize(languages.Keys.ToArray()));
             }
 
+            var index = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                sheets = sheetInfo,
+                langs,
+            }, s_versionJson);
+            AddFile(files, "_version_.txt", JsonSerializer.Serialize(new
+            {
+                date = DateTimeOffset.UtcNow,
+                hash = GetHash(index),
+                sheets = sheetInfo,
+                langs,
+            }, s_versionJson));
             return files;
         }
 
@@ -216,6 +245,16 @@ namespace SheetLoader
                 throw new InvalidDataException($"Invalid language tab name '{language}'");
             }
         }
+
+        private static CsvInfo AddCsv(Dictionary<string, string> files, string path, List<List<string>> rows)
+        {
+            var csv = ToCsv(rows);
+            AddFile(files, path.Replace('/', Path.DirectorySeparatorChar), csv);
+            var bytes = Encoding.UTF8.GetBytes(csv);
+            return new CsvInfo(path, bytes.Length, GetHash(bytes));
+        }
+
+        private static string GetHash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 
         private static void AddFile(Dictionary<string, string> files, string path, string content)
         {

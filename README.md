@@ -101,7 +101,8 @@ Google Cloud Console에서 Sheets API를 켜고 OAuth 클라이언트(데스크�
 ├── ko/base.csv       # id,question,answer,hint (한국어)
 ├── en/base.csv       # id,question,answer,hint (영어)
 ├── jp/base.csv       # id,question,answer,hint (일본어)
-└── _support_.txt     # ["ko","en","jp"]
+├── _support_.txt     # ["ko","en","jp"]
+└── _version_.txt     # 이번 실행에서 생성한 시트와 CSV의 메타데이터
 ```
 
 - 공통 CSV는 번역 열을 제외하고, 언어별 CSV는 첫 유효 열(행 키)과 번역 열만 포함합니다. 행 키는 번역 타입을 사용할 수 없고, 번역 테이블 내에서 비어 있거나 중복되면 오류가 납니다.
@@ -120,6 +121,21 @@ id,question,answer,hint
 ```
 
 FlatBuffers/C# 코드 생성, 암호화, 버전 배포는 포함하지 않으며 CSV 출력 형식을 유지합니다.
+
+### `_version_.txt`
+
+UTF-8 JSON으로 이번 실행에서 생성한 CSV를 찾고 내용이 바뀌었는지 확인할 수 있습니다.
+
+| 키 | 내용 |
+|---|---|
+| `date` | UTC 생성 시각 (ISO 8601) |
+| `hash` | `sheets`와 `langs` 메타데이터의 SHA-256. 시트 스키마나 CSV 내용이 바뀌면 달라집니다. 생성 시각과 탭 나열 순서는 해시에 영향을 주지 않습니다. |
+| `sheets` | 원본 탭 이름별 전체 열 이름과 타입(`columns`), 헤더를 제외한 행 수(`rowCount`), 공통 CSV 정보(`file`) |
+| `langs` | 언어 코드별, 원본 탭 이름별 번역 CSV 정보 |
+
+각 CSV 정보에는 출력 폴더 기준 상대 경로(`path`, `/` 구분), UTF-8 바이트 크기(`size`), 파일의 SHA-256(`hash`)이 들어갑니다. 위 예시에서 `sheets.base.file.path`는 `base.csv`, `langs.ko.base.path`는 `ko/base.csv`입니다. `sheets.base.columns`에는 공통 열과 번역 열이 원본 순서대로 들어갑니다.
+
+출력할 CSV가 없어도 매번 `_version_.txt`를 갱신합니다. 이전 실행에서 남은 CSV는 이번 실행의 목록에 포함되지 않습니다.
 
 ## 검증
 
