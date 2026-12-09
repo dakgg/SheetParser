@@ -108,7 +108,7 @@ namespace SheetLoader
             }
             if (languages.Count > 0)
             {
-                AddFile(files, "_support_.txt", JsonSerializer.Serialize(languages.Keys.ToArray()));
+                AddFile(files, "support.txt", JsonSerializer.Serialize(languages.Keys.ToArray()));
             }
 
             return files;

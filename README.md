@@ -101,7 +101,7 @@ Google Cloud Console에서 Sheets API를 켜고 OAuth 클라이언트(데스크�
 ├── ko/base.csv       # id,question,answer,hint (한국어)
 ├── en/base.csv       # id,question,answer,hint (영어)
 ├── jp/base.csv       # id,question,answer,hint (일본어)
-└── _support_.txt     # ["ko","en","jp"]
+└── support.txt       # ["ko","en","jp"]
 ```
 
 - 공통 CSV는 번역 열을 제외하고, 언어별 CSV는 첫 유효 열(행 키)과 번역 열만 포함합니다. 행 키는 번역 타입을 사용할 수 없고, 번역 테이블 내에서 비어 있거나 중복되면 오류가 납니다.
@@ -119,7 +119,34 @@ id,question,answer,hint
 1,문제 내용,"정답,오답1,오답2",힌트
 ```
 
-FlatBuffers/C# 코드 생성, 암호화, 버전 배포는 포함하지 않으며 CSV 출력 형식을 유지합니다.
+이 출력은 평문 CSV이므로 Git에서 줄 단위로 변경 사항을 확인할 수 있습니다. 예를 들어 저장소 루트에서 `./run.sh --output ../Output`으로 생성하고 `Output/`에 있는 CSV를 추적할 수 있습니다.
+
+## SheetUploader
+
+`SheetUploader`는 로컬 CSV로 업로드용 파일을 준비하는 별도 .NET 콘솔입니다. 첫 번째 인자는 CSV 출력 폴더이고, 두 번째 인자는 생성할 패키지 폴더입니다. 패키지 경로는 입력 폴더 밖의 새 디렉터리여야 합니다.
+
+```bash
+SHEET_CSV_AES_KEY="$table_key" SHEET_CSV_AES_IV="$table_iv" \
+  dotnet run --project SheetUploader/SheetUploader.csproj -- ./Output ./.sheet-uploader-output/release
+```
+
+키와 IV에는 각각 16바이트를 나타내는 32자리 16진수 문자열을 지정합니다. 원본 CSV의 바이트를 ProjectH와 같은 순서인 `Base64 → gzip → Base64 → AES-128-CBC(PKCS#7) → Base64`로 변환합니다. 루트와 언어별 하위 폴더 구조가 유지됩니다.
+
+```text
+.sheet-uploader-output/release/
+├── base.dat
+├── ko/base.dat
+├── en/base.dat
+├── jp/base.dat
+├── support.txt
+└── version.txt
+```
+
+입력 폴더에 `support.txt`가 있으면 패키지에 같은 이름으로 복사합니다.
+
+`version.txt`는 평문 JSON입니다. `sheets`는 공통 테이블별 파일 정보, `langs`는 언어별 테이블별 파일 정보, `support`는 복사한 언어 목록 파일 정보입니다. 각 항목에는 패키지 기준 상대 경로, 바이트 크기, SHA-256이 들어갑니다. 최상위 `hash`는 생성 시각을 제외한 파일 목록의 SHA-256이고 `date`는 UTC 생성 시각입니다.
+
+패키지는 로컬에 생성됩니다. 예제의 `.sheet-uploader-output/`은 Git 추적에서 제외됩니다.
 
 ## 검증
 
@@ -128,4 +155,5 @@ FlatBuffers/C# 코드 생성, 암호화, 버전 배포는 포함하지 않으며
 ```bash
 dotnet build SheetLoader/SheetLoader.csproj
 dotnet run --project SheetLoader.Tests/SheetLoader.Tests.csproj
+dotnet build SheetUploader/SheetUploader.csproj
 ```

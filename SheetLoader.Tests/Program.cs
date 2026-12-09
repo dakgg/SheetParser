@@ -64,7 +64,7 @@ internal class Program
             files[Path.Combine("en", "base.csv")]);
         Equal("id,question,answer,hint\n1,q1,\"a1,a2,missing\",h1\n2,,,\n3,missing,,\n",
             files[Path.Combine("jp", "base.csv")]);
-        Equal("[\"ko\",\"en\",\"jp\"]", files["_support_.txt"]);
+        Equal("[\"ko\",\"en\",\"jp\"]", files["support.txt"]);
 
         var empty = new Dictionary<string, IList<IList<object>>>();
         var legacy = Sheets("plain", Rows(new object[] { "id", "text", "#note" },

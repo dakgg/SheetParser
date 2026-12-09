@@ -24,7 +24,7 @@ Run `./run.sh [-o <dir>]` from the repo root. It `cd`s into `SheetLoader/` (the 
 
 ## How it works
 
-- Each data tab becomes `<outputDir>/<tabTitle>.csv` with common columns. Localized columns are split into `<outputDir>/<language>/<tabTitle>.csv`, keeping the first retained column as the shared row key. Translation tabs are not exported themselves. `_support_.txt` contains a JSON array of language codes, including header-only language tabs. Missing/empty translations retain the key. UTF-8 without BOM, `\n` line endings, RFC 4180 quoting. Files are not automatically deleted.
+- Each data tab becomes `<outputDir>/<tabTitle>.csv` with common columns. Localized columns are split into `<outputDir>/<language>/<tabTitle>.csv`, keeping the first retained column as the shared row key. Translation tabs are not exported themselves. `support.txt` contains a JSON array of language codes, including header-only language tabs. Missing/empty translations retain the key. UTF-8 without BOM, `\n` line endings, RFC 4180 quoting. Files are not automatically deleted.
 - Tabs beginning with `#` are ignored. Duplicate translation/row keys and output paths fail before files are written; localized columns require at least one language tab.
 - `ToTable` parsing rules (the sheet's conventions):
   - The first row is the header row. Header cells that are empty or start with `#` are dropped, so those columns are ignored; the CSV's first line is the remaining headers.

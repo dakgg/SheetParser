@@ -4,3 +4,6 @@
 /SheetLoader/.vscode/
 /SheetLoader.Tests/bin/
 /SheetLoader.Tests/obj/
+/SheetUploader/bin/
+/SheetUploader/obj/
+/.sheet-uploader-output/
