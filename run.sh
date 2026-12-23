@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: ./run.sh [-o <outputDir>]
+# Usage: ./run.sh [--strict] [-o <outputDir>]
 # Builds and runs SheetLoader. Config (sheet.json, credentials.json, token.json/) comes from word/env/.
 set -euo pipefail
 

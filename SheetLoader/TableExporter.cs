@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -18,7 +19,13 @@ namespace SheetLoader
 
         public static Dictionary<string, string> Build(
             IDictionary<string, IList<IList<object>>> sheets,
-            IDictionary<string, IList<IList<object>>> localizationSheets)
+            IDictionary<string, IList<IList<object>>> localizationSheets) =>
+            Build(sheets, localizationSheets, strict: false);
+
+        public static Dictionary<string, string> Build(
+            IDictionary<string, IList<IList<object>>> sheets,
+            IDictionary<string, IList<IList<object>>> localizationSheets,
+            bool strict)
         {
             var languages = new Dictionary<string, Dictionary<string, string>>();
             foreach (var sheet in localizationSheets)
@@ -29,7 +36,7 @@ namespace SheetLoader
                 }
 
                 ValidateLanguage(sheet.Key);
-                var table = Parse(sheet.Value);
+                var table = Parse(sheet.Value, sheet.Key, strict, requireTypes: false);
                 if (table.Headers.Count != 2 ||
                     !(Matches(table.Headers, "key", "value") || Matches(table.Headers, "LocalizeKey", "LocalizeValue")))
                 {
@@ -55,7 +62,7 @@ namespace SheetLoader
                     continue;
                 }
 
-                var table = Parse(sheet.Value);
+                var table = Parse(sheet.Value, sheet.Key, strict, requireTypes: strict);
                 if (table.Headers.Count == 0 || table.Rows.Count == 0)
                 {
                     continue;
@@ -135,7 +142,7 @@ namespace SheetLoader
 
         private static string Cell(IList<object> row, int column) => column < row.Count ? row[column]?.ToString() ?? "" : "";
 
-        private static Table Parse(IList<IList<object>> data)
+        private static Table Parse(IList<IList<object>> data, string sheetName, bool strict, bool requireTypes)
         {
             var table = new Table();
             if (data == null || data.Count == 0)
@@ -144,6 +151,7 @@ namespace SheetLoader
             }
 
             var columns = new List<int>();
+            var headerPositions = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             for (int c = 0; c < data[0].Count; c++)
             {
                 var header = Cell(data[0], c);
@@ -152,10 +160,16 @@ namespace SheetLoader
                     continue;
                 }
 
+                if (strict && !headerPositions.TryAdd(header.Trim(), c))
+                {
+                    throw new InvalidDataException(
+                        $"{Address(sheetName, 0, c)}: duplicate header '{header}' first declared at {Address(sheetName, 0, headerPositions[header.Trim()])}.");
+                }
+
                 columns.Add(c);
                 table.Headers.Add(header);
             }
-            if (columns.Count == 0)
+            if (columns.Count == 0 && !strict)
             {
                 return table;
             }
@@ -164,19 +178,104 @@ namespace SheetLoader
                 ? columns.Select(c => Cell(data[1], c).Trim().ToLowerInvariant()).ToList()
                 : new List<string>();
             var typed = types.Count > 0 && types.All(IsType);
+            if (requireTypes && !typed)
+            {
+                for (int c = 0; c < columns.Count; c++)
+                {
+                    if (c >= types.Count || !IsType(types[c]))
+                    {
+                        throw new InvalidDataException(
+                            $"{Address(sheetName, 1, columns[c])}: '{table.Headers[c]}' needs a supported type in row 2.");
+                    }
+                }
+            }
+
             table.Types = typed ? types : columns.Select(c => "string").ToList();
+            if (strict && typed)
+            {
+                ValidateColumns(data, sheetName, 1);
+            }
+
             // A type row is metadata. Untyped legacy sheets still start data on row 2.
             for (int r = typed ? 2 : 1; r < data.Count; r++)
             {
                 var first = Cell(data[r], 0);
-                if (string.IsNullOrWhiteSpace(first) || first.StartsWith("#"))
+                if (first.StartsWith("#"))
                 {
                     continue;
                 }
 
-                table.Rows.Add(columns.Select(c => Cell(data[r], c)).ToList());
+                if (strict)
+                {
+                    ValidateColumns(data, sheetName, r);
+                }
+
+                if (string.IsNullOrWhiteSpace(first))
+                {
+                    continue;
+                }
+
+                var row = columns.Select(c => Cell(data[r], c)).ToList();
+                if (strict && typed)
+                {
+                    for (int c = 0; c < row.Count; c++)
+                    {
+                        if (row[c].Length > 0 && !MatchesType(row[c], types[c]))
+                        {
+                            throw new InvalidDataException(
+                                $"{Address(sheetName, r, columns[c])}: '{table.Headers[c]}' expects a value of type {types[c]}.");
+                        }
+                    }
+                }
+
+                table.Rows.Add(row);
             }
             return table;
+        }
+
+        private static void ValidateColumns(IList<IList<object>> data, string sheetName, int row)
+        {
+            for (int c = 0; c < data[row].Count; c++)
+            {
+                if (Cell(data[row], c).Length > 0 && string.IsNullOrWhiteSpace(Cell(data[0], c)))
+                {
+                    throw new InvalidDataException(
+                        $"{Address(sheetName, row, c)}: value has no column header at {Address(sheetName, 0, c)}.");
+                }
+            }
+        }
+
+        private static bool MatchesType(string value, string type)
+        {
+            if (type.StartsWith("array<"))
+            {
+                var elementType = type.Substring(6, type.Length - 7);
+                return value.Split(',').All(element => MatchesType(element.Trim(), elementType));
+            }
+
+            return type switch
+            {
+                "int" => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out _),
+                "long" => long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out _),
+                "float" => float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var single)
+                    && float.IsFinite(single),
+                "double" => double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var real)
+                    && double.IsFinite(real),
+                "bool" => bool.TryParse(value, out _),
+                "string" or "localizestring" => true,
+                _ => false,
+            };
+        }
+
+        private static string Address(string sheetName, int row, int column)
+        {
+            var letters = new StringBuilder();
+            for (int number = column + 1; number > 0; number = (number - 1) / 26)
+            {
+                letters.Insert(0, (char)('A' + (number - 1) % 26));
+            }
+
+            return $"{sheetName}!{letters}{row + 1}";
         }
 
         private static List<List<string>> Project(Table table, List<int> columns)
@@ -188,7 +287,7 @@ namespace SheetLoader
 
         public static List<List<string>> ToTable(IList<IList<object>> data)
         {
-            var table = Parse(data);
+            var table = Parse(data, "", strict: false, requireTypes: false);
             return table.Rows.Count == 0 ? null : Project(table, Enumerable.Range(0, table.Headers.Count).ToList());
         }
 

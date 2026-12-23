@@ -19,7 +19,7 @@ namespace SheetLoader
         private static string[] s_scopes = { SheetsService.Scope.SpreadsheetsReadonly };
         private static string s_applicationName = "Google Sheets API .NET Quickstart";
 
-        private static void Main(string[] args)
+        private static int Main(string[] args)
         {
             // Shared config (sheet.json, credentials.json, token.json/) lives in a parent directory
             var configDir = FindConfigDir();
@@ -62,7 +62,17 @@ namespace SheetLoader
             }
 
             // Validate and build everything before writing any output.
-            var files = TableExporter.Build(tables, languages);
+            Dictionary<string, string> files;
+            try
+            {
+                files = TableExporter.Build(tables, languages, args.Contains("--strict"));
+            }
+            catch (InvalidDataException error)
+            {
+                Console.Error.WriteLine(error.Message);
+                return 1;
+            }
+
             var outputDir = Path.GetFullPath(ResolveOutputDir(args, configDir));
             foreach (var file in files)
             {
@@ -71,6 +81,7 @@ namespace SheetLoader
                 File.WriteAllText(path, file.Value, new UTF8Encoding(false));
                 Console.WriteLine($"Wrote {path}");
             }
+            return 0;
         }
 
         private static void LoadTabs(SheetsService service, string spreadsheetId, Dictionary<string, IList<IList<object>>> tabs)
